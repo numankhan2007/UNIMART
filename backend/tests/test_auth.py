@@ -110,6 +110,10 @@ def test_public_registry_lookup_does_not_return_student_pii(db, student_records)
 
 
 def test_registration_otp_is_sent_only_to_official_email(db, student_records, monkeypatch):
+    # The fixture creates a separate student to support other auth tests;
+    # registration OTP must be tested against an unregistered registry row.
+    db.query(UserProfile).filter_by(register_number="STU001").delete()
+    db.commit()
     fake_redis = FakeRedis()
     monkeypatch.setattr(auth_router, "redis_client", fake_redis)
     sent = {}
