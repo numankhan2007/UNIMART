@@ -33,10 +33,34 @@ class UserSignup(BaseModel):
             raise ValueError("Username may only contain letters, digits, _, -, ., @")
         return v
 
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        if len(v.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 UTF-8 bytes")
+        if not re.search(r"[A-Z]", v):
+            raise ValueError("Password must contain an uppercase letter")
+        if not re.search(r"[a-z]", v):
+            raise ValueError("Password must contain a lowercase letter")
+        if not re.search(r"[0-9]", v):
+            raise ValueError("Password must contain a number")
+        if not re.search(r"""[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>/?~\x60]""", v):
+            raise ValueError("Password must contain a special character")
+        return v
+
 
 class UserLogin(BaseModel):
     studentId: str  # Accepts register_number OR username (matches frontend field name)
     password: str
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_length(cls, v: str) -> str:
+        if len(v.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 UTF-8 bytes")
+        return v
 
 
 class UserUpdate(BaseModel):
@@ -44,6 +68,16 @@ class UserUpdate(BaseModel):
     profile_picture_url: Optional[str] = None
     personal_mail_id: Optional[EmailStr] = None
     phone_number: Optional[str] = None
+
+    @field_validator("username")
+    @classmethod
+    def validate_updated_username(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        v = v.strip()
+        if not 3 <= len(v) <= 30 or not re.match(r"^[a-zA-Z0-9_.@-]+$", v):
+            raise ValueError("Username must be 3-30 characters using only letters, digits, _, -, ., @")
+        return v
 
     @field_validator("profile_picture_url")
     @classmethod
