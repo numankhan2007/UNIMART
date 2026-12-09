@@ -250,7 +250,7 @@ async def send_otp_via_email(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to send email: {str(e)}"
+            detail="Failed to send delivery email. Please try again later."
         )
 
     return {"sent": True, "message": "Delivery OTP sent to the buyer's registered email."}
