@@ -638,7 +638,9 @@ async def import_registry(
         raise HTTPException(400, "File must be a .csv")
 
     try:
-        content = await file.read()
+        content = await file.read(5 * 1024 * 1024 + 1)
+        if len(content) > 5 * 1024 * 1024:
+            raise HTTPException(413, "CSV file exceeds the 5MB upload limit.")
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise HTTPException(400, "File must be UTF-8 encoded")
