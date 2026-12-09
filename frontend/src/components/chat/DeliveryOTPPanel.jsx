@@ -5,6 +5,7 @@ import { ORDER_STATUS } from '../../constants';
 
 export default function DeliveryOTPPanel({ order, isSeller, onOrderComplete }) {
   const [otp, setOtp] = useState('');
+  const [otpGenerated, setOtpGenerated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -22,6 +23,7 @@ export default function DeliveryOTPPanel({ order, isSeller, onOrderComplete }) {
     setMessage(null);
     try {
       await api.post('/otp/generate', { orderId: order.id });
+      setOtpGenerated(true);
       setMessage('OTP generated. Send it to the buyer\'s registered email.');
     } catch (err) {
       setError(err?.response?.data?.detail || 'Failed to generate OTP');
@@ -55,6 +57,7 @@ export default function DeliveryOTPPanel({ order, isSeller, onOrderComplete }) {
     try {
       await api.post('/otp/verify', { orderId: order.id, otp: otp.trim() });
       setMessage('Transaction completed successfully!');
+      setOtpGenerated(false);
       setOtp('');
       // Notify parent to refresh order
       if (onOrderComplete) {
@@ -82,7 +85,7 @@ export default function DeliveryOTPPanel({ order, isSeller, onOrderComplete }) {
       </p>
 
       {/* Step 1: Generate OTP */}
-      {!message?.startsWith('OTP generated') && (
+      {!otpGenerated && (
         <button
           onClick={handleGenerateOTP}
           disabled={loading}
@@ -98,7 +101,7 @@ export default function DeliveryOTPPanel({ order, isSeller, onOrderComplete }) {
       )}
 
       {/* Step 2: Send OTP to the buyer */}
-      {message?.startsWith('OTP generated') && (
+      {otpGenerated && (
         <div className="space-y-3">
           <button
             onClick={handleSendEmail}
