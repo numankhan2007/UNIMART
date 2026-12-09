@@ -17,13 +17,16 @@ const validateUsername = (value) => {
   return errors;
 };
 
+const SPECIAL_CHARACTERS = "!@#$%^&*()_+-=[]{};':\"\\\\|,.<>/?`~";
+const hasSpecialCharacter = (value) => [...SPECIAL_CHARACTERS].some((character) => value.includes(character));
+
 const validatePassword = (value) => {
   const errors = [];
   if (value.length < 8) errors.push('At least 8 characters');
   if (!/[A-Z]/.test(value)) errors.push('At least one uppercase letter');
   if (!/[a-z]/.test(value)) errors.push('At least one lowercase letter');
   if (!/[0-9]/.test(value)) errors.push('At least one number');
-  if (!/[!@#$%^&*()_+\\-=\\[\\]{};':"\\\\|,.<>\\/?`~]/.test(value)) errors.push('At least one special character');
+  if (!hasSpecialCharacter(value)) errors.push('At least one special character');
   if (new TextEncoder().encode(value).length > 72) errors.push('Maximum 72 UTF-8 bytes');
   return errors;
 };
@@ -305,7 +308,7 @@ export default function Register() {
           { test: (v) => /[A-Z]/.test(v), label: 'Uppercase' },
           { test: (v) => /[a-z]/.test(v), label: 'Lowercase' },
           { test: (v) => /[0-9]/.test(v), label: 'Number' },
-          { test: (v) => /[!@#$%^&*()_+\\-=\\[\\]{};':"\\\\|,.<>\\/?`~]/.test(v), label: 'Special char' },
+          { test: hasSpecialCharacter, label: 'Special char' },
           { test: (v) => new TextEncoder().encode(v).length <= 72, label: '72 UTF-8 bytes max' },
         ];
     if (compareValue !== undefined && label !== 'Username') {
