@@ -14,9 +14,17 @@ const clearUserSession = () => {
 export function AdminAuthProvider({ children }) {
   const [admin, setAdmin] = useState(() => {
     try {
+      const token = localStorage.getItem("unimart_admin_token");
       const stored = localStorage.getItem("unimart_admin");
-      return stored ? JSON.parse(stored) : null;
+      if (!token || !stored) {
+        localStorage.removeItem("unimart_admin_token");
+        localStorage.removeItem("unimart_admin");
+        return null;
+      }
+      return JSON.parse(stored);
     } catch {
+      localStorage.removeItem("unimart_admin_token");
+      localStorage.removeItem("unimart_admin");
       return null;
     }
   });
