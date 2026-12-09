@@ -23,11 +23,15 @@ export function AdminAuthProvider({ children }) {
 
   useEffect(() => {
     const clearSession = () => setAdmin(null);
-    window.addEventListener("unimart:admin-session-cleared", clearSession);
-    window.addEventListener("storage", (event) => {
+    const handleStorage = (event) => {
       if (event.key === "unimart_admin_token" && !event.newValue) clearSession();
-    });
-    return () => window.removeEventListener("unimart:admin-session-cleared", clearSession);
+    };
+    window.addEventListener("unimart:admin-session-cleared", clearSession);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener("unimart:admin-session-cleared", clearSession);
+      window.removeEventListener("storage", handleStorage);
+    };
   }, []);
 
   const login = useCallback(async (username, password) => {
