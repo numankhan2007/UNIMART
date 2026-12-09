@@ -346,7 +346,11 @@ def register_user(data: UserSignup, request: Request, db: Session = Depends(get_
 # POST /auth/login — Login
 # ============================================================
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit_strict(5, 60))],
+)
 def login_user(data: UserLogin, request: Request, db: Session = Depends(get_db)):
     """
     Authenticate user with register number (studentId) and password.
@@ -367,6 +371,13 @@ def login_user(data: UserLogin, request: Request, db: Session = Depends(get_db))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid register number or password"
+        )
+
+    # Block suspended and soft-deleted accounts before issuing new sessions.
+    if user.is_suspended or user.is_deleted:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is suspended or unavailable. Contact an administrator.",
         )
 
     # Verify password
@@ -429,8 +440,8 @@ async def refresh_access_token(data: RefreshRequest, db: Session = Depends(get_d
         raise HTTPException(status_code=403, detail="Token type mismatch")
 
     user = db.query(UserProfile).filter_by(register_number=payload["sub"]).first()
-    if not user or getattr(user, "is_suspended", False):
-        raise HTTPException(status_code=401, detail="User not found or suspended")
+    if not user or user.is_suspended or user.is_deleted:
+        raise HTTPException(status_code=401, detail="User not found or account unavailable")
 
     token = create_access_token(data={"sub": user.register_number})
     return {"access_token": token, "token_type": "bearer"}
