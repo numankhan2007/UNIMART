@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 import re
@@ -123,7 +123,7 @@ class UserDashboardResponse(BaseModel):
 class ProductCreate(BaseModel):
     title: str
     description: Optional[str] = None
-    price: float
+    price: float = Field(..., gt=0)
     category: Optional[str] = None
     image_url: Optional[str] = None  # Single image (backward compat)
     image_urls: Optional[List[str]] = None  # Multiple images
@@ -149,7 +149,7 @@ class ProductCreate(BaseModel):
 class ProductUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
-    price: Optional[float] = None
+    price: Optional[float] = Field(None, gt=0)
     category: Optional[str] = None
     image_url: Optional[str] = None
     image_urls: Optional[List[str]] = None
