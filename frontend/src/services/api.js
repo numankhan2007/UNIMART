@@ -27,6 +27,7 @@ function clearAuthState() {
   localStorage.removeItem("unimart_token");
   localStorage.removeItem("unimart_refresh_token");
   localStorage.removeItem("unimart_user");
+  window.dispatchEvent(new Event("unimart:user-session-cleared"));
 }
 
 // Request interceptor - attach JWT token
