@@ -15,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 from starlette.datastructures import UploadFile
 
 os.environ.setdefault("APP_ENV", "test")
-os.environ.setdefault("DATABASE_URL", "sqlite://")
+os.environ["DATABASE_URL"] = "sqlite:////tmp/unimart_ci_import.db"
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/15")
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
