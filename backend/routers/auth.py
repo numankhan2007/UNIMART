@@ -63,7 +63,10 @@ VERIFIED_EMAIL_EXPIRY = 1800  # 30 minutes — how long a verified email stays v
 RATE_LIMIT_WINDOW = 900  # 15 minutes
 RATE_LIMIT_MAX_SENDS = 5  # max OTP sends per email per window
 RATE_LIMIT_MAX_ATTEMPTS = 5  # max OTP verify attempts per email
-OTP_HMAC_KEY = os.getenv("OTP_HMAC_KEY", "change-otp-hmac-key").encode()
+if is_production():
+    OTP_HMAC_KEY = require_secret("OTP_HMAC_KEY", min_len=32).encode()
+else:
+    OTP_HMAC_KEY = os.getenv("OTP_HMAC_KEY", "change-otp-hmac-key").encode()
 
 
 def _hash_otp(otp: str) -> str:
