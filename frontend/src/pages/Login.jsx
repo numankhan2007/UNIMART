@@ -33,10 +33,11 @@ export default function Login() {
       await login(formData.identifier, formData.password);
       navigate('/home', { replace: true });
     } catch (err) {
-      if (!err.response) {
-        showError('❌ Server Error: Unable to connect to the backend.');
+      if (err?.isNetworkError || !err?.response) {
+        showError('Unable to connect to the backend. Check your internet connection and try again.');
       } else {
-        showError('Invalid Register Number / Username or password');
+        const detail = err?.response?.data?.detail;
+        showError(typeof detail === 'string' ? detail : 'Invalid register number / username or password.');
       }
     } finally {
       setLoading(false);
