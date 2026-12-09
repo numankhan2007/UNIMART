@@ -64,12 +64,12 @@ class AdminUserUpdate(BaseModel):
 
 
 class AdminProductStatusUpdate(BaseModel):
-    product_status: str = Field(..., pattern="^(AVAILABLE|RESERVED|SOLD_OUT|REMOVED)$")
+    product_status: str = Field(..., pattern="^(AVAILABLE|RESERVED|SOLD_OUT|DELETED)$")
     reason: Optional[str] = Field(None, max_length=500)
 
 
 class AdminOrderStatusOverride(BaseModel):
-    order_status: str = Field(..., pattern="^(PENDING|CONFIRMED|IN_DELIVERY|COMPLETED|CANCELLED)$")
+    order_status: str = Field(..., pattern="^(PENDING|CONFIRMED|COMPLETED|CANCELLED)$")
     reason: str = Field(..., min_length=5, max_length=500)
 
 
