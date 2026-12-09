@@ -12,3 +12,4 @@ apscheduler>=3.10.0
 redis>=5.0.0
 alembic>=1.13.0
 cloudinary>=1.36.0
+pytest>=8.2.0
