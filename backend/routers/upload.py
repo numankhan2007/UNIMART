@@ -43,8 +43,8 @@ async def read_validated_image(file: UploadFile) -> bytes:
         )
 
     signatures = {
-        "image/jpeg": contents.startswith(b"\\xff\\xd8\\xff"),
-        "image/png": contents.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
+        "image/jpeg": contents.startswith(b"\xff\xd8\xff"),
+        "image/png": contents.startswith(b"\x89PNG\r\n\x1a\n"),
         "image/webp": len(contents) >= 12 and contents[:4] == b"RIFF" and contents[8:12] == b"WEBP",
         "image/gif": contents.startswith((b"GIF87a", b"GIF89a")),
     }
