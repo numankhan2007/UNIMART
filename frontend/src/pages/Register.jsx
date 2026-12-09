@@ -82,23 +82,16 @@ export default function Register() {
 
     setVerifying(true);
     try {
-      // Call backend to verify register number
-      const { data: record } = await api.get(`/auth/verify/${id}`);
+      // The public lookup only confirms eligibility; it never returns student PII.
+      await api.get(`/auth/verify/${id}`);
 
-      setRegistryRecord({
-        name: record.full_name,
-        email: record.official_email,
-        university: record.university,
-        college: record.college,
-        department: record.department,
-      });
-      setMaskedEmail(maskEmail(record.official_email));
-
-      // Send real OTP to the official email via backend
+      // The backend resolves the authoritative official email from the registry.
       await api.post('/auth/send-registration-otp', {
-        email: record.official_email,
         register_number: id,
       });
+
+      setRegistryRecord(null);
+      setMaskedEmail('your official student email');
 
       setOtpTimer(60);
       setEnteredOtp('');
@@ -121,21 +114,30 @@ export default function Register() {
     if (!enteredOtp.trim()) { setOtpError('Please enter the OTP'); return; }
 
     try {
-      await api.post('/auth/verify-registration-otp', {
-        email: registryRecord.email,
+      const { data } = await api.post('/auth/verify-registration-otp', {
+        register_number: formData.studentId.trim().toUpperCase(),
         otp: enteredOtp,
       });
+      const record = data.record;
+      setRegistryRecord({
+        name: record.full_name,
+        email: record.official_email,
+        university: record.university,
+        college: record.college,
+        department: record.department,
+      });
+      setMaskedEmail(maskEmail(record.official_email));
 
-      // Auto-fill all fields from registry
+      // Academic details are released only after the official email is verified.
       setFormData((prev) => ({
         ...prev,
         studentId: prev.studentId.toUpperCase(),
-        name: registryRecord.name,
-        email: registryRecord.email,
+        name: record.full_name,
+        email: record.official_email,
         phone: '',
-        university: registryRecord.university,
-        college: registryRecord.college,
-        department: registryRecord.department,
+        university: record.university,
+        college: record.college,
+        department: record.department,
       }));
       setPhase('fill_form');
       showSuccess('✅ Email verified! Complete your profile below.');
@@ -147,9 +149,7 @@ export default function Register() {
 
   // ── "I don't have access to mail" → manual email path ──
   const handleNoAccessToMail = () => {
-    setPhase('manual_email');
-    setEnteredOtp('');
-    setOtpError('');
+    showError('Registration requires the official email recorded for your student ID. Contact your college administrator to update an inaccessible address.');
   };
 
   // ── Verify manual email ──
@@ -174,7 +174,6 @@ export default function Register() {
     setOtpSending(true);
     try {
       await api.post('/auth/send-registration-otp', {
-        email: manualEmail,
         register_number: formData.studentId.trim().toUpperCase(),
       });
       setOtpTimer(60);
@@ -222,9 +221,7 @@ export default function Register() {
     if (otpTimer > 0) return;
     setOtpSending(true);
     try {
-      const email = phase === 'otp_email' ? registryRecord?.email : manualEmail;
       await api.post('/auth/send-registration-otp', {
-        email: email,
         register_number: formData.studentId.trim().toUpperCase(),
       });
       setOtpTimer(60);
@@ -471,7 +468,7 @@ export default function Register() {
                     <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">OTP Sent</p>
                   </div>
                   <p className="text-xs text-emerald-600/80 dark:text-emerald-400/70">
-                    A 6-digit verification code has been sent to <strong>{maskedEmail}</strong>. Check your inbox.
+                    A 6-digit verification code has been sent to the official email associated with your register number. Check your inbox.
                   </p>
                 </div>
 
@@ -487,15 +484,9 @@ export default function Register() {
                   Verify OTP
                 </button>
 
-                {/* "I don't have access" */}
-                <button
-                  type="button"
-                  onClick={handleNoAccessToMail}
-                  className="w-full flex items-center justify-center gap-2 text-sm text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 font-medium transition-colors"
-                >
-                  <AlertTriangle size={14} />
-                  I don't have access to this mail
-                </button>
+                <p className="text-center text-xs text-amber-600 dark:text-amber-400">
+                  Can't access your official email? Contact your college administrator to update your registry contact details.
+                </p>
 
                 <button
                   type="button"
