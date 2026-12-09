@@ -293,3 +293,36 @@ def test_strict_rate_limit_fails_closed_when_redis_is_unavailable(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(dependency(request))
     assert exc.value.status_code == 503
+
+def test_registration_password_policy_is_enforced_by_api():
+    valid = UserSignup(
+        register_number="STU001",
+        username="abc",
+        password="StrongPassword123!",
+        personal_mail_id="student@test.edu",
+    )
+    assert valid.username == "abc"
+
+    with pytest.raises(ValidationError):
+        UserSignup(
+            register_number="STU001",
+            username="abc",
+            password="weak",
+            personal_mail_id="student@test.edu",
+        )
+
+    with pytest.raises(ValidationError):
+        UserSignup(
+            register_number="STU001",
+            username="abc",
+            password="StrongPassword123!" + ("a" * 80),
+            personal_mail_id="student@test.edu",
+        )
+
+
+def test_profile_username_policy_matches_registration():
+    assert UserUpdate(username="abc").username == "abc"
+    with pytest.raises(ValidationError):
+        UserUpdate(username="user with spaces")
+    with pytest.raises(ValidationError):
+        UserUpdate(username="x")
