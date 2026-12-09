@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { GraduationCap, Lock, User, ArrowRight, Mail, Phone, ShieldCheck, RotateCcw, CheckCircle, AlertTriangle } from 'lucide-react';
+import { GraduationCap, Lock, User, ArrowRight, Mail, Phone, ShieldCheck, RotateCcw, CheckCircle } from 'lucide-react';
 import Input from '../components/common/Input';
 import Button from '../components/common/Button';
 import { useAuth } from '../context/AuthContext';
@@ -39,8 +39,6 @@ export default function Register() {
   // ── Flow phases ──
   // 'enter_reg'    → Only register number input + Verify button
   // 'otp_email'    → Masked email shown, enter OTP (primary path)
-  // 'manual_email' → "I don't have access" path: enter email manually → verify email → auto-fill
-  // 'manual_otp'   → OTP sent to manual email
   // 'fill_form'    → Registration form (auto-filled academic fields + editable name/username/password)
   const [phase, setPhase] = useState('enter_reg');
 
@@ -71,10 +69,6 @@ export default function Register() {
   const [otpError, setOtpError] = useState('');
   const [otpTimer, setOtpTimer] = useState(0);
   const [otpSending, setOtpSending] = useState(false);
-
-  // Manual email
-  const [manualEmail, setManualEmail] = useState('');
-  const [manualPhone, setManualPhone] = useState('');
 
   // OTP countdown timer
   useEffect(() => {
@@ -159,75 +153,6 @@ export default function Register() {
     }
   };
 
-  // ── "I don't have access to mail" → manual email path ──
-  const handleNoAccessToMail = () => {
-    showError('Registration requires the official email recorded for your student ID. Contact your college administrator to update an inaccessible address.');
-  };
-
-  // ── Verify manual email ──
-  const handleVerifyManualEmail = async () => {
-    if (!manualEmail.trim()) {
-      setErrors({ manualEmail: 'Email is required' });
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(manualEmail)) {
-      setErrors({ manualEmail: 'Enter a valid email address' });
-      return;
-    }
-    if (!manualPhone.trim()) {
-      setErrors({ manualPhone: 'Phone number is required' });
-      return;
-    }
-    if (!/^[6-9]\d{9}$/.test(manualPhone)) {
-      setErrors({ manualPhone: 'Enter a valid 10-digit phone number' });
-      return;
-    }
-
-    setOtpSending(true);
-    try {
-      await api.post('/auth/send-registration-otp', {
-        register_number: formData.studentId.trim().toUpperCase(),
-      });
-      setOtpTimer(60);
-      setEnteredOtp('');
-      setOtpError('');
-      setPhase('manual_otp');
-      showSuccess(`📧 OTP sent to ${manualEmail}. Check your inbox!`);
-    } catch (err) {
-      showError('Failed to send OTP. Please try again.');
-    }
-    setOtpSending(false);
-  };
-
-  // ── Verify manual email OTP via backend ──
-  const handleVerifyManualOtp = async () => {
-    if (!enteredOtp.trim()) { setOtpError('Please enter the OTP'); return; }
-
-    try {
-      await api.post('/auth/verify-registration-otp', {
-        email: manualEmail,
-        otp: enteredOtp,
-      });
-
-      // Auto-fill academic fields from registry (register number already verified)
-      setFormData((prev) => ({
-        ...prev,
-        studentId: prev.studentId.toUpperCase(),
-        name: registryRecord?.name || '',
-        email: manualEmail,
-        phone: manualPhone,
-        university: registryRecord?.university || '',
-        college: registryRecord?.college || '',
-        department: registryRecord?.department || '',
-      }));
-      setPhase('fill_form');
-      showSuccess('✅ Email verified! Academic details auto-filled. Complete your profile.');
-    } catch (err) {
-      const msg = err?.response?.data?.detail || 'Invalid OTP. Please try again.';
-      setOtpError(msg);
-    }
-  };
-
   // ── Resend OTP via backend ──
   const handleResendOtp = async () => {
     if (otpTimer > 0) return;
@@ -239,8 +164,7 @@ export default function Register() {
       setOtpTimer(60);
       setEnteredOtp('');
       setOtpError('');
-      const dest = phase === 'otp_email' ? maskedEmail : manualEmail;
-      showSuccess(`📧 New OTP sent to ${dest}. Check your inbox!`);
+      showSuccess('📧 A new OTP was sent to your official student email. Check your inbox!');
     } catch (err) {
       showError('Failed to resend OTP. Please try again.');
     }
@@ -401,8 +325,6 @@ export default function Register() {
     switch (phase) {
       case 'enter_reg': return 'Create Account';
       case 'otp_email': return 'Verify Email';
-      case 'manual_email': return 'Alternate Verification';
-      case 'manual_otp': return 'Verify Email';
       case 'fill_form': return 'Complete Registration';
       default: return 'Create Account';
     }
@@ -411,8 +333,6 @@ export default function Register() {
     switch (phase) {
       case 'enter_reg': return 'Enter your Register Number to get started';
       case 'otp_email': return `We've sent an OTP to ${maskedEmail}`;
-      case 'manual_email': return 'Enter your personal email and phone for verification';
-      case 'manual_otp': return `Enter the OTP sent to ${manualEmail}`;
       case 'fill_form': return 'Your academic details have been verified. Set up your credentials.';
       default: return '';
     }
@@ -512,99 +432,6 @@ export default function Register() {
                   className="w-full text-center text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
                 >
                   ← Back
-                </button>
-              </div>
-            )}
-
-            {/* ═══════════ PHASE: Manual Email Entry ═══════════ */}
-            {phase === 'manual_email' && (
-              <div
-                key="manual_email"
-                className="space-y-4"
-              >
-                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30">
-                  <p className="text-xs text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-                    <AlertTriangle size={13} />
-                    Enter your personal email and phone number. We'll verify your email and pull your academic details from the official database.
-                  </p>
-                </div>
-
-                <Input
-                  label="Personal Email ID"
-                  name="manualEmail"
-                  type="email"
-                  placeholder="your.email@gmail.com"
-                  value={manualEmail}
-                  onChange={(e) => { setManualEmail(e.target.value); setErrors({ ...errors, manualEmail: '' }); }}
-                  error={errors.manualEmail}
-                  icon={Mail}
-                  required
-                />
-                <Input
-                  label="Phone Number"
-                  name="manualPhone"
-                  type="tel"
-                  placeholder="e.g. 9876543210"
-                  value={manualPhone}
-                  onChange={(e) => { setManualPhone(e.target.value); setErrors({ ...errors, manualPhone: '' }); }}
-                  error={errors.manualPhone}
-                  icon={Phone}
-                  required
-                />
-
-                <button
-                  type="button"
-                  onClick={handleVerifyManualEmail}
-                  disabled={otpSending}
-                  className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-white bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 transition-all shadow-lg shadow-indigo-500/25 disabled:opacity-60"
-                >
-                  {otpSending ? 'Sending OTP...' : 'Verify Email'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPhase('otp_email')}
-                  className="w-full text-center text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
-                >
-                  ← Back to official email verification
-                </button>
-              </div>
-            )}
-
-            {/* ═══════════ PHASE: Manual Email OTP ═══════════ */}
-            {phase === 'manual_otp' && (
-              <div
-                key="manual_otp"
-                className="space-y-5"
-              >
-                <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-900/20 dark:to-teal-900/20 border border-emerald-200 dark:border-emerald-800/30">
-                  <div className="flex items-center gap-2 mb-2">
-                    <ShieldCheck size={18} className="text-emerald-600 dark:text-emerald-400" />
-                    <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">OTP Sent</p>
-                  </div>
-                  <p className="text-xs text-emerald-600/80 dark:text-emerald-400/70">
-                    A 6-digit code has been sent to <strong>{manualEmail}</strong>.
-                  </p>
-                </div>
-
-                {renderOtpInput()}
-                {renderTimerResend()}
-
-                <button
-                  type="button"
-                  onClick={handleVerifyManualOtp}
-                  className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-white bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 transition-all shadow-lg shadow-indigo-500/25"
-                >
-                  <ShieldCheck size={18} />
-                  Verify & Continue
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => { setPhase('manual_email'); setEnteredOtp(''); setOtpError(''); }}
-                  className="w-full text-center text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
-                >
-                  ← Change email
                 </button>
               </div>
             )}
