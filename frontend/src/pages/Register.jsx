@@ -8,14 +8,23 @@ import { useNotifications } from '../context/NotificationContext';
 import { maskEmail } from '../constants';
 import api from '../services/api';
 
-// Username & password validation rules
-const validateCredential = (value, label) => {
+// Keep the UI rules aligned with the backend Pydantic validators.
+const validateUsername = (value) => {
+  const errors = [];
+  if (value.length < 3) errors.push('At least 3 characters');
+  if (value.length > 30) errors.push('No more than 30 characters');
+  if (!/^[a-zA-Z0-9_.@-]+$/.test(value)) errors.push('Only letters, numbers, _, -, ., and @ are allowed');
+  return errors;
+};
+
+const validatePassword = (value) => {
   const errors = [];
   if (value.length < 8) errors.push('At least 8 characters');
   if (!/[A-Z]/.test(value)) errors.push('At least one uppercase letter');
   if (!/[a-z]/.test(value)) errors.push('At least one lowercase letter');
   if (!/[0-9]/.test(value)) errors.push('At least one number');
-  if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?`~]/.test(value)) errors.push('At least one special character');
+  if (!/[!@#$%^&*()_+\\-=\\[\\]{};':"\\\\|,.<>\\/?`~]/.test(value)) errors.push('At least one special character');
+  if (new TextEncoder().encode(value).length > 72) errors.push('Maximum 72 UTF-8 bytes');
   return errors;
 };
 
@@ -97,7 +106,7 @@ export default function Register() {
       setEnteredOtp('');
       setOtpError('');
       setPhase('otp_email');
-      showSuccess(`📧 OTP sent to ${maskEmail(record.official_email)}. Check your inbox!`);
+      showSuccess('📧 OTP sent to your official student email. Check your inbox!');
     } catch (err) {
       if (!err.response) {
         showError('❌ Server Error: Unable to connect to the backend. Please check your internet or API URL.');
@@ -241,13 +250,13 @@ export default function Register() {
     if (!formData.name.trim()) errs.name = 'Name is required';
     if (!formData.username.trim()) errs.username = 'Username is required';
     else {
-      const usernameErrs = validateCredential(formData.username, 'Username');
+      const usernameErrs = validateUsername(formData.username);
       if (usernameErrs.length > 0) errs.username = usernameErrs.join(', ');
     }
     if (!formData.email.trim()) errs.email = 'Email is required';
     if (!formData.password) errs.password = 'Password is required';
     else {
-      const pwdErrs = validateCredential(formData.password, 'Password');
+      const pwdErrs = validatePassword(formData.password);
       if (pwdErrs.length > 0) errs.password = pwdErrs.join(', ');
       else if (formData.password === formData.username) errs.password = 'Password must not be the same as username';
     }
@@ -286,14 +295,20 @@ export default function Register() {
 
   // ── Credential rules indicator component ──
   const renderRulesIndicator = (value, label, compareValue) => {
-    const rules = [
-      { test: (v) => v.length >= 8, label: '8+ characters' },
-      { test: (v) => /[A-Z]/.test(v), label: 'Uppercase' },
-      { test: (v) => /[a-z]/.test(v), label: 'Lowercase' },
-      { test: (v) => /[0-9]/.test(v), label: 'Number' },
-      { test: (v) => /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?`~]/.test(v), label: 'Special char' },
-    ];
-    if (compareValue !== undefined) {
+    const rules = label === 'Username'
+      ? [
+          { test: (v) => v.length >= 3 && v.length <= 30, label: '3–30 characters' },
+          { test: (v) => /^[a-zA-Z0-9_.@-]+$/.test(v), label: 'Allowed characters only' },
+        ]
+      : [
+          { test: (v) => v.length >= 8, label: '8+ characters' },
+          { test: (v) => /[A-Z]/.test(v), label: 'Uppercase' },
+          { test: (v) => /[a-z]/.test(v), label: 'Lowercase' },
+          { test: (v) => /[0-9]/.test(v), label: 'Number' },
+          { test: (v) => /[!@#$%^&*()_+\\-=\\[\\]{};':"\\\\|,.<>\\/?`~]/.test(v), label: 'Special char' },
+          { test: (v) => new TextEncoder().encode(v).length <= 72, label: '72 UTF-8 bytes max' },
+        ];
+    if (compareValue !== undefined && label !== 'Username') {
       rules.push({ test: (v) => v !== compareValue || !v, label: `≠ ${label === 'Password' ? 'Username' : 'Password'}` });
     }
     if (!value) return null;
