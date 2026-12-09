@@ -9,21 +9,28 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const clearStoredSession = () => {
+      localStorage.removeItem('unimart_token');
+      localStorage.removeItem('unimart_refresh_token');
+      localStorage.removeItem('unimart_user');
+      setUser(null);
+      setToken(null);
+    };
+
     if (token) {
       const savedUser = localStorage.getItem('unimart_user');
       if (savedUser) {
         try {
           setUser(JSON.parse(savedUser));
         } catch {
-          localStorage.removeItem('unimart_user');
-          setUser(null);
-          setToken(null);
+          clearStoredSession();
         }
       } else {
-        setUser(null);
-        setToken(null);
+        clearStoredSession();
       }
     } else {
+      localStorage.removeItem('unimart_user');
+      localStorage.removeItem('unimart_refresh_token');
       setUser(null);
     }
     setLoading(false);
