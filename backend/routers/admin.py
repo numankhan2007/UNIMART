@@ -660,7 +660,13 @@ async def import_registry(
 
     for row_num, raw_row in enumerate(reader, start=2):  # row 1 is header
         try:
-            row = {k.strip(): (v.strip() if v else "") for k, v in raw_row.items()}
+            # Canonicalise header names exactly as they were validated above.
+            # This supports uppercase and whitespace-padded CSV headers.
+            row = {
+                (key or "").strip().lower(): (value.strip() if value else "")
+                for key, value in raw_row.items()
+                if key is not None
+            }
             reg_no = row.get("register_no", "").strip()
             name = row.get("name", "").strip()
             email = row.get("email", "").strip()
