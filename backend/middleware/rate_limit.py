@@ -16,9 +16,11 @@ def _get_redis():
 
 
 def get_request_ip(request: Request) -> str:
+    # Reverse proxies append the address they observed to the right side of
+    # X-Forwarded-For. Never trust the left-most client-supplied value.
     forwarded = request.headers.get("X-Forwarded-For", "")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -28,7 +30,11 @@ async def rate_limit(
     window: int = 60,
     fail_open: bool = True,
 ):
-    """Atomic sliding window rate limiter using Redis pipeline."""
+    """Atomic fixed-window counter using Redis pipeline.
+
+    INCR + EXPIRE is a fixed-window limiter, not a sliding window. Strict
+    callers fail closed when Redis is unavailable.
+    """
     client = _get_redis()
     ip = get_request_ip(request)
     key = f"rl:{request.url.path}:{ip}"
@@ -54,7 +60,7 @@ async def rate_limit(
 
 def rate_limit_strict(limit: int = 10, window: int = 60):
     async def dependency(request: Request):
-        await rate_limit(request, limit, window)
+        await rate_limit(request, limit, window, fail_open=False)
     return dependency
 
 
