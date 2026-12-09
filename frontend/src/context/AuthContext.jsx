@@ -17,16 +17,35 @@ export function AuthProvider({ children }) {
         } catch {
           localStorage.removeItem('unimart_user');
           setUser(null);
+          setToken(null);
         }
+      } else {
+        setUser(null);
+        setToken(null);
       }
+    } else {
+      setUser(null);
     }
     setLoading(false);
   }, [token]);
+
+  useEffect(() => {
+    const clearSession = () => {
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('unimart:user-session-cleared', clearSession);
+    window.addEventListener('storage', (event) => {
+      if (event.key === 'unimart_token' && !event.newValue) clearSession();
+    });
+    return () => window.removeEventListener('unimart:user-session-cleared', clearSession);
+  }, []);
 
   // Helper to clear admin session
   const clearAdminSession = () => {
     localStorage.removeItem('unimart_admin_token');
     localStorage.removeItem('unimart_admin');
+    window.dispatchEvent(new Event('unimart:admin-session-cleared'));
   };
 
   // Login via backend API
@@ -55,8 +74,8 @@ export function AuthProvider({ children }) {
       setUser(userData);
       return userData;
     } catch (err) {
-      const msg = err?.response?.data?.detail || 'Invalid credentials';
-      throw new Error(msg);
+      // Preserve Axios response/status metadata for the calling page.
+      throw err;
     }
   };
 
@@ -89,17 +108,7 @@ export function AuthProvider({ children }) {
       setUser(userData);
       return userData;
     } catch (err) {
-      console.error('AuthContext register error:', err?.response?.data || err);
-      const detail = err?.response?.data?.detail;
-      let msg = 'Registration failed';
-      if (typeof detail === 'string') {
-        msg = detail;
-      } else if (Array.isArray(detail)) {
-        msg = detail.map(d => d.msg || d.message || JSON.stringify(d)).join(', ');
-      } else if (detail) {
-        msg = JSON.stringify(detail);
-      }
-      throw new Error(msg);
+      throw err;
     }
   };
 
@@ -119,8 +128,7 @@ export function AuthProvider({ children }) {
       setUser(updatedUser);
       return updatedUser;
     } catch (err) {
-      const msg = err?.response?.data?.detail || 'Failed to update profile';
-      throw new Error(msg);
+      throw err;
     }
   };
 
