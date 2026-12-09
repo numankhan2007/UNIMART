@@ -6,17 +6,16 @@ from dotenv import load_dotenv
 load_dotenv()
 logger = logging.getLogger("unimart.redis")
 
-# Redis connection — defaults to localhost for local development
+# Redis connection is created lazily by redis-py. Do not ping during module
+# import: a transient startup outage must not permanently set this client to
+# None for the lifetime of the process. The first real operation will connect
+# and retry according to the configured socket limits.
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-
-# Create a connection pool to handle multiple concurrent requests
-try:
-    redis_client = redis.from_url(REDIS_URL, decode_responses=True, health_check_interval=30)
-    # Test connection
-    redis_client.ping()
-    logger.info("Successfully connected to Redis")
-except redis.ConnectionError as e:
-    logger.warning("Failed to connect to Redis at %s", REDIS_URL)
-    # We allow the app to run without Redis strictly for very early local dev, 
-    # but auth endpoints won't work correctly without it.
-    redis_client = None
+redis_client = redis.from_url(
+    REDIS_URL,
+    decode_responses=True,
+    health_check_interval=30,
+    socket_connect_timeout=5,
+    socket_timeout=5,
+)
+logger.info("Redis client configured")
