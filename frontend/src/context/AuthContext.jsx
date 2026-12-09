@@ -34,11 +34,15 @@ export function AuthProvider({ children }) {
       setToken(null);
       setUser(null);
     };
-    window.addEventListener('unimart:user-session-cleared', clearSession);
-    window.addEventListener('storage', (event) => {
+    const handleStorage = (event) => {
       if (event.key === 'unimart_token' && !event.newValue) clearSession();
-    });
-    return () => window.removeEventListener('unimart:user-session-cleared', clearSession);
+    };
+    window.addEventListener('unimart:user-session-cleared', clearSession);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('unimart:user-session-cleared', clearSession);
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   // Helper to clear admin session
