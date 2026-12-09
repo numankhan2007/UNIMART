@@ -55,7 +55,9 @@ def generate_otp(
     # Reset attempt counter
     redis_client.delete(f"delivery_otp_attempts:{order.id}")
     
-    return {"otp": otp, "message": "OTP generated. Send it to the buyer's email."}
+    # Never return the delivery secret to the seller. The only supported
+    # delivery channel is the buyer's registered email address.
+    return {"generated": True, "message": "Delivery OTP generated. Send it to the buyer's registered email."}
 
 
 # ============================================================
@@ -228,18 +230,14 @@ async def send_otp_via_email(
     ).first()
     buyer_name = buyer.username if buyer else "Student"
 
-    # Use provided email, or fall back to buyer's personal email from the DB.
-    # The seller does not have access to the buyer's email address, so it is
-    # looked up server-side when the frontend omits the field.
-    email_to_send = data.email
-    if not email_to_send:
-        if buyer and buyer.personal_mail_id:
-            email_to_send = buyer.personal_mail_id
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Buyer's email address is not available. Cannot send OTP."
-            )
+    # Do not allow the seller to redirect the delivery secret to an address
+    # they control. Always use the buyer's email stored on their account.
+    if not buyer or not buyer.personal_mail_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Buyer's registered email address is unavailable."
+        )
+    email_to_send = buyer.personal_mail_id
 
     # Send email synchronously to guarantee delivery
     try:
@@ -252,7 +250,7 @@ async def send_otp_via_email(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to send email: {str(e)}"
+            detail="Failed to send delivery email. Please try again later."
         )
 
-    return {"sent": True, "message": f"OTP sent to {email_to_send}"}
+    return {"sent": True, "message": "Delivery OTP sent to the buyer's registered email."}

@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.sql import func
-from pydantic import BaseModel
+from sqlalchemy import update
+from pydantic import BaseModel, Field
 from typing import Optional
 from database import get_db
 from models import Order, Product, UserProfile, OrderStatus, ProductStatus, NotificationType
@@ -17,12 +18,12 @@ router = APIRouter(prefix="/orders", tags=["Orders"])
 # ============================================================
 
 class OrderStatusUpdate(BaseModel):
-    status: str
-    reason: Optional[str] = None  # Cancellation reason
+    status: str = Field(..., min_length=1, max_length=20)
+    reason: Optional[str] = Field(None, max_length=500)
 
 
 class OrderCancelRequest(BaseModel):
-    reason: str
+    reason: str = Field(..., min_length=1, max_length=500)
 
 
 # ============================================================
@@ -57,7 +58,24 @@ def create_order(
     if existing_order:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You already have an active order for this product")
 
-    # Create the order
+    # Atomically claim the product. Only one concurrent request can change
+    # AVAILABLE to RESERVED; later requests observe rowcount == 0.
+    reservation = db.execute(
+        update(Product)
+        .where(
+            Product.id == data.product_id,
+            Product.product_status == ProductStatus.AVAILABLE,
+        )
+        .values(product_status=ProductStatus.RESERVED)
+    )
+    if reservation.rowcount != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This product has already been reserved or is no longer available",
+        )
+
+    # Create the order in the same transaction as the reservation.
     new_order = Order(
         product_id=product.id,
         buyer_register_number=current_user.register_number,
@@ -65,10 +83,6 @@ def create_order(
         order_status=OrderStatus.PENDING,
     )
     db.add(new_order)
-
-    # Reserve the product
-    product.product_status = ProductStatus.RESERVED
-
     db.commit()
     db.refresh(new_order)
 
@@ -209,6 +223,12 @@ def update_order_status(
             detail=f"Cannot update an order with status '{order.order_status}'"
         )
 
+    if new_status == OrderStatus.PENDING and order.order_status != OrderStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Orders cannot transition backwards to PENDING",
+        )
+
     if new_status == OrderStatus.COMPLETED:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -248,7 +268,7 @@ def update_order_status(
             )
 
         # Release the product back to available
-        if product and product.product_status in [ProductStatus.RESERVED, ProductStatus.SOLD_OUT]:
+        if product and product.product_status == ProductStatus.RESERVED:
             product.product_status = ProductStatus.AVAILABLE
 
         # Determine who cancelled

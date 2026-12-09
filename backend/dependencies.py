@@ -34,10 +34,11 @@ def get_current_user(
         )
 
     user = db.query(UserProfile).filter(UserProfile.register_number == register_number).first()
-    if user is None:
+    if user is None or user.is_suspended or user.is_deleted:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
+            detail="User not found or account is unavailable",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     return user

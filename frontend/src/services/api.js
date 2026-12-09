@@ -27,6 +27,7 @@ function clearAuthState() {
   localStorage.removeItem("unimart_token");
   localStorage.removeItem("unimart_refresh_token");
   localStorage.removeItem("unimart_user");
+  window.dispatchEvent(new Event("unimart:user-session-cleared"));
 }
 
 // Request interceptor - attach JWT token
@@ -58,9 +59,16 @@ api.interceptors.response.use(
     }
 
     const originalRequest = error.config;
+    const requestUrl = originalRequest?.url || "";
+    const isAuthenticationEndpoint = [
+      "/auth/login",
+      "/auth/register",
+      "/auth/refresh",
+    ].some((path) => requestUrl.includes(path));
 
-    // ── 401 Unauthorized — attempt token refresh ─────────────────────
-    if (error.response.status === 401 && !originalRequest._retry) {
+    // Never refresh a stale session in response to a login/register failure
+    // or recurse through the refresh endpoint itself.
+    if (error.response.status === 401 && !isAuthenticationEndpoint && originalRequest && !originalRequest._retry) {
       originalRequest._retry = true;
 
       const refreshToken = localStorage.getItem("unimart_refresh_token");

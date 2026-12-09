@@ -8,6 +8,7 @@ import os
 import logging
 from contextlib import asynccontextmanager
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 from database import engine, Base, get_db
 from models import UserProfile
 from routers import auth, products, orders, chat, otp, admin, upload, notifications
@@ -236,8 +237,17 @@ def root():
 
 
 @app.get("/api/health")
-def health_check():
-    return {"status": "healthy"}
+def health_check(db: Session = Depends(get_db)):
+    """Readiness check: report healthy only when PostgreSQL is reachable."""
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        logger.exception("Database readiness check failed")
+        return JSONResponse(
+            status_code=503,
+            content={"status": "unhealthy", "database": "unavailable"},
+        )
+    return {"status": "healthy", "database": "connected"}
 
 @app.get("/api/stats", dependencies=[Depends(rate_limit_relaxed(30, 60))])
 def get_stats(db: Session = Depends(get_db)):

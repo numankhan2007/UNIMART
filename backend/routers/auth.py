@@ -63,7 +63,10 @@ VERIFIED_EMAIL_EXPIRY = 1800  # 30 minutes — how long a verified email stays v
 RATE_LIMIT_WINDOW = 900  # 15 minutes
 RATE_LIMIT_MAX_SENDS = 5  # max OTP sends per email per window
 RATE_LIMIT_MAX_ATTEMPTS = 5  # max OTP verify attempts per email
-OTP_HMAC_KEY = os.getenv("OTP_HMAC_KEY", "change-otp-hmac-key").encode()
+if is_production():
+    OTP_HMAC_KEY = require_secret("OTP_HMAC_KEY", min_len=32).encode()
+else:
+    OTP_HMAC_KEY = os.getenv("OTP_HMAC_KEY", "change-otp-hmac-key").encode()
 
 
 def _hash_otp(otp: str) -> str:
@@ -85,12 +88,11 @@ def create_refresh_token(register_number: str) -> str:
 
 
 class RegistrationOTPRequest(BaseModel):
-    email: str
     register_number: str
 
 
 class RegistrationOTPVerify(BaseModel):
-    email: str
+    register_number: str
     otp: str
 
 
@@ -100,16 +102,16 @@ class RegistrationOTPVerify(BaseModel):
 
 @router.get(
     "/verify/{register_number}",
-    response_model=OfficialRecordResponse,
     dependencies=[Depends(rate_limit_strict(20, 60))],
 )
 def verify_register_number(register_number: str, db: Session = Depends(get_db)):
     """
-    Lookup a register number in the Official Master Registry.
-    Returns university, college, department info for auto-fill.
+    Check eligibility without exposing student names, college details, or email.
+    Full registry details are returned only after official-email OTP verification.
     """
+    normalized_number = register_number.strip().upper()
     record = db.query(OfficialRecord).filter(
-        OfficialRecord.register_number == register_number.upper()
+        OfficialRecord.register_number == normalized_number
     ).first()
 
     if not record:
@@ -118,16 +120,20 @@ def verify_register_number(register_number: str, db: Session = Depends(get_db)):
             detail="Register number not found in official records"
         )
 
-    return record
+    return {"eligible": True}
 
 
 # ============================================================
 # POST /auth/send-registration-otp — Send OTP to email
 # ============================================================
 
-@router.post("/send-registration-otp")
+@router.post(
+    "/send-registration-otp",
+    dependencies=[Depends(rate_limit_strict(5, 60))],
+)
 async def send_registration_otp(
     data: RegistrationOTPRequest,
+    db: Session = Depends(get_db),
 ):
     """
     Generate a 6-digit OTP and send it to the student's email for registration verification.
@@ -138,8 +144,22 @@ async def send_registration_otp(
             status_code=500, detail="Redis connection failed. OTP cannot be stored."
         )
 
-    # Rate limiting: check how many OTPs have been sent to this email recently
-    rate_key = f"otp_rate:{data.email}"
+    register_number = data.register_number.strip().upper()
+    official = db.query(OfficialRecord).filter(
+        OfficialRecord.register_number == register_number
+    ).first()
+    if not official:
+        raise HTTPException(status_code=404, detail="Register number not found in official records")
+
+    existing_user = db.query(UserProfile).filter_by(register_number=register_number).first()
+    if existing_user:
+        raise HTTPException(status_code=409, detail="An account already exists for this register number.")
+
+    email = official.official_email.strip().lower()
+
+    # Rate limiting is bound to the student's registry identity, not a
+    # caller-selected email address.
+    rate_key = f"otp_rate:{register_number}"
     send_count = redis_client.get(rate_key)
     if send_count and int(send_count) >= RATE_LIMIT_MAX_SENDS:
         raise HTTPException(
@@ -150,11 +170,11 @@ async def send_registration_otp(
     otp = str(secrets.randbelow(900000) + 100000)
     
     # Store OTP hash in Redis with expiration
-    otp_key = f"reg_otp:{data.email}"
+    otp_key = f"reg_otp:{register_number}"
     redis_client.setex(otp_key, OTP_EXPIRY_SECONDS, _hash_otp(otp))
-    
+
     # Reset attempt counter for this new OTP
-    redis_client.delete(f"otp_attempts:{data.email}")
+    redis_client.delete(f"otp_attempts:{register_number}")
 
     # Increment rate limit counter
     if send_count:
@@ -164,17 +184,17 @@ async def send_registration_otp(
 
     try:
         await send_registration_otp_email(
-            to_email=data.email,
+            to_email=email,
             otp_code=otp,
-            student_id=data.register_number,
+            student_id=register_number,
         )
     except Exception as e:
-        logger.exception("Error sending registration OTP to %s", data.email)
+        logger.exception("Error sending registration OTP for register number %s", register_number)
         raise HTTPException(
             status_code=500, detail="Failed to send OTP email. Please try again later."
         )
 
-    return {"sent": True, "message": f"OTP sent to {data.email}"}
+    return {"sent": True, "message": "Verification code sent to the official email address."}
 
 
 # ============================================================
@@ -182,7 +202,7 @@ async def send_registration_otp(
 # ============================================================
 
 @router.post("/verify-registration-otp")
-def verify_registration_otp(data: RegistrationOTPVerify):
+def verify_registration_otp(data: RegistrationOTPVerify, db: Session = Depends(get_db)):
     """
     Verify the OTP entered by the user during registration.
     Rate limited: max 5 attempts per email before OTP is invalidated.
@@ -191,18 +211,19 @@ def verify_registration_otp(data: RegistrationOTPVerify):
          raise HTTPException(status_code=500, detail="Redis is not connected.")
 
     # Check attempt count
-    attempt_key = f"otp_attempts:{data.email}"
+    register_number = data.register_number.strip().upper()
+    attempt_key = f"otp_attempts:{register_number}"
     attempts = redis_client.get(attempt_key)
     if attempts and int(attempts) >= RATE_LIMIT_MAX_ATTEMPTS:
         # Invalidate OTP after too many failed attempts
-        redis_client.delete(f"reg_otp:{data.email}")
+        redis_client.delete(f"reg_otp:{register_number}")
         redis_client.delete(attempt_key)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed attempts. OTP has been invalidated. Please request a new one."
         )
 
-    stored_otp = redis_client.get(f"reg_otp:{data.email}")
+    stored_otp = redis_client.get(f"reg_otp:{register_number}")
 
     if not stored_otp:
         raise HTTPException(
@@ -225,11 +246,26 @@ def verify_registration_otp(data: RegistrationOTPVerify):
         )
 
     # OTP verified -- remove OTP from Redis and mark email as verified temporarily
-    redis_client.delete(f"reg_otp:{data.email}")
+    redis_client.delete(f"reg_otp:{register_number}")
     redis_client.delete(attempt_key)
-    redis_client.setex(f"reg_verified:{data.email}", VERIFIED_EMAIL_EXPIRY, "true")
+    redis_client.setex(f"reg_verified:{register_number}", VERIFIED_EMAIL_EXPIRY, "true")
 
-    return {"verified": True, "message": "Email verified successfully!"}
+    official = db.query(OfficialRecord).filter_by(register_number=register_number).first()
+    if not official:
+        raise HTTPException(status_code=404, detail="Register number not found in official records")
+
+    return {
+        "verified": True,
+        "message": "Official email verified successfully!",
+        "record": {
+            "register_number": official.register_number,
+            "full_name": official.full_name,
+            "university": official.university,
+            "college": official.college,
+            "department": official.department,
+            "official_email": official.official_email,
+        },
+    }
 
 
 # ============================================================
@@ -255,32 +291,36 @@ def register_user(data: UserSignup, request: Request, db: Session = Depends(get_
             )
 
     # Step 0.5: Verify email was OTP-verified
-    email = data.personal_mail_id.strip()
-    
-    if not redis_client:
-         raise HTTPException(status_code=500, detail="Redis is not connected.")
-
-    is_verified = redis_client.get(f"reg_verified:{email}")
-    
-    if not is_verified:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email has not been verified. Please complete OTP verification first."
-        )
-    # Consume the verification (one-time use)
-    redis_client.delete(f"reg_verified:{email}")
-
-    # Step 1: Verify against Official DB
+    email = data.personal_mail_id.strip().lower()
     reg_number = data.register_number.strip().upper()
+
+    # Bind the verified one-time challenge to both the registry identity and
+    # its authoritative email address.
     official = db.query(OfficialRecord).filter(
         OfficialRecord.register_number == reg_number
     ).first()
-
     if not official:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Register number not found in official records. Cannot register."
         )
+    if email != official.official_email.strip().lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Registration must use the verified official email address.",
+        )
+
+    if not redis_client:
+        raise HTTPException(status_code=500, detail="Redis is not connected.")
+
+    is_verified = redis_client.get(f"reg_verified:{reg_number}")
+    if not is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Official email has not been verified for this register number. Complete OTP verification first."
+        )
+    # Consume the verification (one-time use)
+    redis_client.delete(f"reg_verified:{reg_number}")
 
     # Step 2: Check if already registered
     existing = db.query(UserProfile).filter(
@@ -346,7 +386,11 @@ def register_user(data: UserSignup, request: Request, db: Session = Depends(get_
 # POST /auth/login — Login
 # ============================================================
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit_strict(5, 60))],
+)
 def login_user(data: UserLogin, request: Request, db: Session = Depends(get_db)):
     """
     Authenticate user with register number (studentId) and password.
@@ -367,6 +411,13 @@ def login_user(data: UserLogin, request: Request, db: Session = Depends(get_db))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid register number or password"
+        )
+
+    # Block suspended and soft-deleted accounts before issuing new sessions.
+    if user.is_suspended or user.is_deleted:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is suspended or unavailable. Contact an administrator.",
         )
 
     # Verify password
@@ -429,8 +480,8 @@ async def refresh_access_token(data: RefreshRequest, db: Session = Depends(get_d
         raise HTTPException(status_code=403, detail="Token type mismatch")
 
     user = db.query(UserProfile).filter_by(register_number=payload["sub"]).first()
-    if not user or getattr(user, "is_suspended", False):
-        raise HTTPException(status_code=401, detail="User not found or suspended")
+    if not user or user.is_suspended or user.is_deleted:
+        raise HTTPException(status_code=401, detail="User not found or account unavailable")
 
     token = create_access_token(data={"sub": user.register_number})
     return {"access_token": token, "token_type": "bearer"}
@@ -495,8 +546,11 @@ def update_profile(
         current_user.username = data.username
         current_user.username_change_count += 1
 
-    if data.personal_mail_id is not None:
-        current_user.personal_mail_id = data.personal_mail_id
+    if data.personal_mail_id is not None and data.personal_mail_id.lower() != current_user.personal_mail_id.lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Changing the verified email requires an administrator-led registry update.",
+        )
 
     if data.phone_number is not None:
         current_user.phone_number = data.phone_number
