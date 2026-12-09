@@ -689,7 +689,7 @@ async def import_registry(
                     existing.university = university
                     existing.college = college
                     existing.department = department
-                    updated += 1
+                    row_action = "updated"
                 else:
                     db.add(OfficialRecord(
                         register_number=reg_no,
@@ -699,9 +699,14 @@ async def import_registry(
                         college=college,
                         department=department,
                     ))
-                    imported += 1
+                    row_action = "imported"
+
+            # Count only after the savepoint successfully flushes.
+            if row_action == "imported":
+                imported += 1
+            else:
+                updated += 1
         except Exception as e:
-            db.rollback()
             errors.append({"row": row_num, "reason": str(e)})
             skipped += 1
 
