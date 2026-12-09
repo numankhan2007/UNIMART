@@ -5,7 +5,6 @@ import { ORDER_STATUS } from '../../constants';
 
 export default function DeliveryOTPPanel({ order, isSeller, onOrderComplete }) {
   const [otp, setOtp] = useState('');
-  const [generatedOtp, setGeneratedOtp] = useState(null);
   const [loading, setLoading] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -22,9 +21,8 @@ export default function DeliveryOTPPanel({ order, isSeller, onOrderComplete }) {
     setError(null);
     setMessage(null);
     try {
-      const { data } = await api.post('/otp/generate', { orderId: order.id });
-      setGeneratedOtp(data.otp);
-      setMessage('OTP generated! Click "Send to Buyer" to email it.');
+      await api.post('/otp/generate', { orderId: order.id });
+      setMessage('OTP generated. Send it to the buyer\'s registered email.');
     } catch (err) {
       setError(err?.response?.data?.detail || 'Failed to generate OTP');
     } finally {
@@ -57,7 +55,6 @@ export default function DeliveryOTPPanel({ order, isSeller, onOrderComplete }) {
     try {
       await api.post('/otp/verify', { orderId: order.id, otp: otp.trim() });
       setMessage('Transaction completed successfully!');
-      setGeneratedOtp(null);
       setOtp('');
       // Notify parent to refresh order
       if (onOrderComplete) {
@@ -85,7 +82,7 @@ export default function DeliveryOTPPanel({ order, isSeller, onOrderComplete }) {
       </p>
 
       {/* Step 1: Generate OTP */}
-      {!generatedOtp && (
+      {!message?.startsWith('OTP generated') && (
         <button
           onClick={handleGenerateOTP}
           disabled={loading}
@@ -100,15 +97,9 @@ export default function DeliveryOTPPanel({ order, isSeller, onOrderComplete }) {
         </button>
       )}
 
-      {/* Step 2: Show OTP + Send Email */}
-      {generatedOtp && (
+      {/* Step 2: Send OTP to the buyer */}
+      {message?.startsWith('OTP generated') && (
         <div className="space-y-3">
-          <div className="flex items-center justify-center gap-2 py-3 bg-white dark:bg-gray-800 rounded-lg border-2 border-dashed border-indigo-300 dark:border-indigo-600">
-            <span className="text-2xl font-mono font-bold text-indigo-600 dark:text-indigo-400 tracking-widest">
-              {generatedOtp}
-            </span>
-          </div>
-
           <button
             onClick={handleSendEmail}
             disabled={sendingEmail}
