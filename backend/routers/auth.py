@@ -543,8 +543,11 @@ def update_profile(
         current_user.username = data.username
         current_user.username_change_count += 1
 
-    if data.personal_mail_id is not None:
-        current_user.personal_mail_id = data.personal_mail_id
+    if data.personal_mail_id is not None and data.personal_mail_id.lower() != current_user.personal_mail_id.lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Changing the verified email requires an administrator-led registry update.",
+        )
 
     if data.phone_number is not None:
         current_user.phone_number = data.phone_number
