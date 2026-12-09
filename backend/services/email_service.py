@@ -7,6 +7,7 @@ import asyncio
 import os
 import smtplib
 import logging
+import html
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from dotenv import load_dotenv
@@ -66,6 +67,7 @@ def _send_email(to_email: str, subject: str, html_body: str):
 async def send_registration_otp_email(to_email: str, otp_code: str, student_id: str):
     """Send OTP code for student registration via SMTP."""
 
+    safe_student_id = html.escape(student_id, quote=True)
     html_body = f"""
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 32px; background: #f8f9fa; border-radius: 12px;">
         <div style="text-align: center; margin-bottom: 24px;">
@@ -77,7 +79,7 @@ async def send_registration_otp_email(to_email: str, otp_code: str, student_id: 
             <h2 style="color: #1a1a2e; font-size: 20px; margin-top: 0;">Registration Verification Code</h2>
             <p style="color: #495057; line-height: 1.6;">
                 Welcome to Unimart!<br><br>
-                Please use the following OTP to verify your registration for <strong>{student_id}</strong>.
+                Please use the following OTP to verify your registration for <strong>{safe_student_id}</strong>.
             </p>
 
             <div style="text-align: center; margin: 24px 0;">
@@ -105,6 +107,7 @@ async def send_registration_otp_email(to_email: str, otp_code: str, student_id: 
 async def send_otp_email(to_email: str, otp_code: str, order_id: int, buyer_name: str = "Student"):
     """Send OTP code to the buyer's email address via SMTP."""
 
+    safe_buyer_name = html.escape(buyer_name, quote=True)
     html_body = f"""
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 32px; background: #f8f9fa; border-radius: 12px;">
         <div style="text-align: center; margin-bottom: 24px;">
@@ -115,7 +118,7 @@ async def send_otp_email(to_email: str, otp_code: str, order_id: int, buyer_name
         <div style="background: white; padding: 32px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
             <h2 style="color: #1a1a2e; font-size: 20px; margin-top: 0;">Delivery Verification Code</h2>
             <p style="color: #495057; line-height: 1.6;">
-                Hi {buyer_name},<br><br>
+                Hi {safe_buyer_name},<br><br>
                 The seller has initiated delivery for <strong>Order #{order_id}</strong>.
                 Please inspect the product and share this code with the seller only if you are satisfied.
             </p>
@@ -145,6 +148,8 @@ async def send_otp_email(to_email: str, otp_code: str, order_id: int, buyer_name
 async def send_transaction_complete_email(to_email: str, order_id: int, product_title: str, seller_name: str = "Seller"):
     """Send transaction completion notification to the seller via SMTP."""
 
+    safe_seller_name = html.escape(seller_name, quote=True)
+    safe_product_title = html.escape(product_title, quote=True)
     html_body = f"""
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 32px; background: #f8f9fa; border-radius: 12px;">
         <div style="text-align: center; margin-bottom: 24px;">
@@ -155,8 +160,8 @@ async def send_transaction_complete_email(to_email: str, order_id: int, product_
         <div style="background: white; padding: 32px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
             <h2 style="color: #28a745; font-size: 20px; margin-top: 0;">✅ Transaction Complete!</h2>
             <p style="color: #495057; line-height: 1.6;">
-                Hi {seller_name},<br><br>
-                Your item <strong>"{product_title}"</strong> (Order #{order_id}) has been successfully delivered and verified.
+                Hi {safe_seller_name},<br><br>
+                Your item <strong>"{safe_product_title}"</strong> (Order #{order_id}) has been successfully delivered and verified.
                 The item is now marked as <strong>Sold Out</strong>.
             </p>
 
