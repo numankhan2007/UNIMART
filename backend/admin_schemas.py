@@ -1,6 +1,7 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List, Any
 from datetime import datetime
+import re
 
 
 class AdminLoginRequest(BaseModel):
@@ -58,9 +59,19 @@ class SuspendUserRequest(BaseModel):
 
 
 class AdminUserUpdate(BaseModel):
-    username: Optional[str] = Field(None, min_length=3, max_length=50)
+    username: Optional[str] = Field(None, min_length=3, max_length=30)
     personal_mail_id: Optional[str] = None
     phone_number: Optional[str] = None
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        value = value.strip()
+        if not 3 <= len(value) <= 30 or not re.match(r"^[a-zA-Z0-9_.@-]+$", value):
+            raise ValueError("Username must be 3-30 characters using only letters, digits, _, -, ., @")
+        return value
 
 
 class AdminProductStatusUpdate(BaseModel):
