@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.sql import func
+from sqlalchemy import update
 from pydantic import BaseModel
 from typing import Optional
 from database import get_db
@@ -57,7 +58,24 @@ def create_order(
     if existing_order:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You already have an active order for this product")
 
-    # Create the order
+    # Atomically claim the product. Only one concurrent request can change
+    # AVAILABLE to RESERVED; later requests observe rowcount == 0.
+    reservation = db.execute(
+        update(Product)
+        .where(
+            Product.id == data.product_id,
+            Product.product_status == ProductStatus.AVAILABLE,
+        )
+        .values(product_status=ProductStatus.RESERVED)
+    )
+    if reservation.rowcount != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This product has already been reserved or is no longer available",
+        )
+
+    # Create the order in the same transaction as the reservation.
     new_order = Order(
         product_id=product.id,
         buyer_register_number=current_user.register_number,
@@ -65,10 +83,6 @@ def create_order(
         order_status=OrderStatus.PENDING,
     )
     db.add(new_order)
-
-    # Reserve the product
-    product.product_status = ProductStatus.RESERVED
-
     db.commit()
     db.refresh(new_order)
 
