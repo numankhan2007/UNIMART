@@ -326,3 +326,60 @@ def test_profile_username_policy_matches_registration():
         UserUpdate(username="user with spaces")
     with pytest.raises(ValidationError):
         UserUpdate(username="x")
+def test_confirmed_order_cannot_move_back_to_pending(db, student_records, monkeypatch):
+    buyer, seller = student_records
+    product = Product(
+        seller_register_number=seller.register_number,
+        title="Reserved item",
+        price=100,
+        product_status=ProductStatus.RESERVED,
+    )
+    db.add(product)
+    db.commit()
+    order = Order(
+        product_id=product.id,
+        buyer_register_number=buyer.register_number,
+        seller_register_number=seller.register_number,
+        order_status=OrderStatus.CONFIRMED,
+    )
+    db.add(order)
+    db.commit()
+
+    with pytest.raises(HTTPException) as exc:
+        orders_router.update_order_status(
+            order.id,
+            orders_router.OrderStatusUpdate(status="PENDING"),
+            seller,
+            db,
+        )
+    assert exc.value.status_code == 400
+
+
+def test_cancelling_order_does_not_resurrect_sold_out_product(db, student_records, monkeypatch):
+    buyer, seller = student_records
+    product = Product(
+        seller_register_number=seller.register_number,
+        title="Previously sold item",
+        price=100,
+        product_status=ProductStatus.SOLD_OUT,
+    )
+    db.add(product)
+    db.commit()
+    order = Order(
+        product_id=product.id,
+        buyer_register_number=buyer.register_number,
+        seller_register_number=seller.register_number,
+        order_status=OrderStatus.CONFIRMED,
+    )
+    db.add(order)
+    db.commit()
+    monkeypatch.setattr(orders_router, "create_notification", lambda **kwargs: None)
+
+    orders_router.update_order_status(
+        order.id,
+        orders_router.OrderStatusUpdate(status="CANCELLED", reason="Test cancellation"),
+        buyer,
+        db,
+    )
+    db.refresh(product)
+    assert product.product_status == ProductStatus.SOLD_OUT
