@@ -47,7 +47,7 @@ def _log(
     if request:
         ip = request.headers.get("X-Forwarded-For", "")
         if ip:
-            ip = ip.split(",")[0].strip()
+            ip = ip.split(",")[-1].strip()
         else:
             ip = request.client.host if request.client else None
     db.add(AdminAuditLog(
@@ -63,6 +63,10 @@ def _log(
 
 
 def _paginate(query, page: int, page_size: int):
+    if page < 1:
+        raise HTTPException(422, "page must be at least 1")
+    if page_size < 1 or page_size > 100:
+        raise HTTPException(422, "page_size must be between 1 and 100")
     total = query.count()
     items = query.offset((page - 1) * page_size).limit(page_size).all()
     total_pages = max(1, math.ceil(total / page_size))
@@ -403,20 +407,14 @@ def delete_product(
     if not product:
         raise HTTPException(404, "Product not found")
 
-    # First delete all orders and chat messages associated with this product (to avoid FK constraint)
-    from models import ChatMessage
-    orders = db.query(Order).filter_by(product_id=product_id).all()
-    orders_deleted = len(orders)
-    for order in orders:
-        # Delete chat messages for this order first
-        db.query(ChatMessage).filter_by(order_id=order.id).delete()
-        db.delete(order)
-
-    db.delete(product)
+    # Preserve transaction history and chat records. Moderation removes a
+    # listing from the marketplace by using the existing soft-delete status.
+    before_status = product.product_status
+    product.product_status = "DELETED"
     db.commit()
-    _log(db, admin, "PRODUCT_DELETE", "product", str(product_id),
-         {"orders_deleted": orders_deleted}, request=request)
-    return {"deleted": True, "product_id": product_id, "orders_deleted": orders_deleted}
+    _log(db, admin, "PRODUCT_SOFT_DELETE", "product", str(product_id),
+         {"before": before_status, "after": "DELETED"}, request=request)
+    return {"deleted": True, "product_id": product_id, "soft_deleted": True}
 
 
 # ─────────────────────────────────────────────────────────────
@@ -489,9 +487,32 @@ def override_order_status(
     if not order:
         raise HTTPException(404, "Order not found")
     before_status = order.order_status
-    order.order_status = data.order_status
-    if data.order_status == "COMPLETED" and not order.completed_at:
+    if before_status in {"COMPLETED", "CANCELLED"} and data.order_status != before_status:
+        raise HTTPException(409, "Completed or cancelled orders cannot be reopened or changed.")
+
+    product = db.query(Product).filter_by(id=order.product_id).first()
+    if data.order_status == "COMPLETED":
+        if before_status not in {"PENDING", "CONFIRMED"}:
+            raise HTTPException(409, "Only active orders can be force-completed.")
         order.completed_at = datetime.now(timezone.utc)
+        if product:
+            product.product_status = "SOLD_OUT"
+            product.sold_at = order.completed_at
+    elif data.order_status == "CANCELLED":
+        if before_status not in {"PENDING", "CONFIRMED"}:
+            raise HTTPException(409, "Only active orders can be cancelled.")
+        order.cancelled_at = datetime.now(timezone.utc)
+        order.cancelled_by = "admin"
+        order.cancellation_reason = f"Admin override: {data.reason}"
+        if product and product.product_status == "RESERVED":
+            product.product_status = "AVAILABLE"
+    elif data.order_status == "CONFIRMED":
+        if before_status != "PENDING":
+            raise HTTPException(409, "Only pending orders can be confirmed.")
+    elif data.order_status == "PENDING" and before_status != "PENDING":
+        raise HTTPException(409, "Orders cannot transition backwards to pending.")
+
+    order.order_status = data.order_status
     db.commit()
     _log(db, admin, "ORDER_STATUS_OVERRIDE", "order", str(order_id),
          {"before": before_status, "after": data.order_status, "reason": data.reason}, request)
