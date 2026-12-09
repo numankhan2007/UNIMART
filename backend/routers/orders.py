@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.sql import func
 from sqlalchemy import update
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 from database import get_db
 from models import Order, Product, UserProfile, OrderStatus, ProductStatus, NotificationType
@@ -18,12 +18,12 @@ router = APIRouter(prefix="/orders", tags=["Orders"])
 # ============================================================
 
 class OrderStatusUpdate(BaseModel):
-    status: str
-    reason: Optional[str] = None  # Cancellation reason
+    status: str = Field(..., min_length=1, max_length=20)
+    reason: Optional[str] = Field(None, max_length=500)
 
 
 class OrderCancelRequest(BaseModel):
-    reason: str
+    reason: str = Field(..., min_length=1, max_length=500)
 
 
 # ============================================================
@@ -223,6 +223,12 @@ def update_order_status(
             detail=f"Cannot update an order with status '{order.order_status}'"
         )
 
+    if new_status == OrderStatus.PENDING and order.order_status != OrderStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Orders cannot transition backwards to PENDING",
+        )
+
     if new_status == OrderStatus.COMPLETED:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -262,7 +268,7 @@ def update_order_status(
             )
 
         # Release the product back to available
-        if product and product.product_status in [ProductStatus.RESERVED, ProductStatus.SOLD_OUT]:
+        if product and product.product_status == ProductStatus.RESERVED:
             product.product_status = ProductStatus.AVAILABLE
 
         # Determine who cancelled
