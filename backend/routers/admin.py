@@ -660,44 +660,48 @@ async def import_registry(
 
     for row_num, raw_row in enumerate(reader, start=2):  # row 1 is header
         try:
-            # Canonicalise header names exactly as they were validated above.
-            # This supports uppercase and whitespace-padded CSV headers.
-            row = {
-                (key or "").strip().lower(): (value.strip() if value else "")
-                for key, value in raw_row.items()
-                if key is not None
-            }
-            reg_no = row.get("register_no", "").strip()
-            name = row.get("name", "").strip()
-            email = row.get("email", "").strip()
-            university = row.get("university", "").strip()
-            college = row.get("college", "").strip()
-            department = row.get("department", "").strip()
-
-            if not reg_no or not name or not email:
-                errors.append({"row": row_num, "reason": "Missing required field (register_no, name, or email)"})
-                skipped += 1
-                continue
-
-            existing = db.query(OfficialRecord).filter_by(register_number=reg_no).first()
-            if existing:
-                existing.full_name = name
-                existing.official_email = email
-                existing.university = university
-                existing.college = college
-                existing.department = department
-                updated += 1
-            else:
-                db.add(OfficialRecord(
-                    register_number=reg_no,
-                    full_name=name,
-                    official_email=email,
-                    university=university,
-                    college=college,
-                    department=department,
-                ))
-                imported += 1
+            # Savepoint isolation lets one invalid row fail without poisoning
+            # the whole SQLAlchemy transaction or discarding earlier rows.
+            with db.begin_nested():
+                # Canonicalise header names exactly as they were validated above.
+                # This supports uppercase and whitespace-padded CSV headers.
+                row = {
+                    (key or "").strip().lower(): (value.strip() if value else "")
+                    for key, value in raw_row.items()
+                    if key is not None
+                }
+                reg_no = row.get("register_no", "").strip()
+                name = row.get("name", "").strip()
+                email = row.get("email", "").strip()
+                university = row.get("university", "").strip()
+                college = row.get("college", "").strip()
+                department = row.get("department", "").strip()
+    
+                if not reg_no or not name or not email:
+                    errors.append({"row": row_num, "reason": "Missing required field (register_no, name, or email)"})
+                    skipped += 1
+                    continue
+    
+                existing = db.query(OfficialRecord).filter_by(register_number=reg_no).first()
+                if existing:
+                    existing.full_name = name
+                    existing.official_email = email
+                    existing.university = university
+                    existing.college = college
+                    existing.department = department
+                    updated += 1
+                else:
+                    db.add(OfficialRecord(
+                        register_number=reg_no,
+                        full_name=name,
+                        official_email=email,
+                        university=university,
+                        college=college,
+                        department=department,
+                    ))
+                    imported += 1
         except Exception as e:
+            db.rollback()
             errors.append({"row": row_num, "reason": str(e)})
             skipped += 1
 
